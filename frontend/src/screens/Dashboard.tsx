@@ -13,8 +13,8 @@ import { cur, moneyLocale } from "../lib/money"
 import { useT, t as translate, useUILanguage } from "../lib/i18n"
 
 
-const inr = (n: unknown) =>
-  Number(n ?? 0).toLocaleString(moneyLocale(), { maximumFractionDigits: 0 })
+const inr = (n: unknown, locale = moneyLocale()) =>
+  Number(n ?? 0).toLocaleString(locale, { maximumFractionDigits: 0 })
 
 interface PropDash {
   property_name: string
@@ -82,6 +82,8 @@ interface Portfolio {
     property: string
     property_name: string
     currency_symbol: string
+    /** how this property groups digits: 1,00,000 in India, 100,000 in the US */
+    locale?: string
     total_rooms: number
     occupancy_pct: number
     arrivals: number
@@ -144,7 +146,7 @@ export default function Dashboard() {
   useRealtime(load)
 
   const portMoney = (v: number | null) =>
-    v == null ? t("Mixed currencies") : `${port?.properties[0]?.currency_symbol ?? cur()}${inr(v)}`
+    v == null ? t("Mixed currencies") : `${port?.properties[0]?.currency_symbol ?? cur()}${inr(v, port?.properties[0]?.locale)}`
 
   return (
     <div className="space-y-5">
@@ -284,9 +286,9 @@ export default function Dashboard() {
                         <td className="py-2 pr-3 text-right tabular-nums">{p.arrivals}</td>
                         <td className="py-2 pr-3 text-right tabular-nums">{p.departures}</td>
                         <td className="py-2 pr-3 text-right tabular-nums">{p.in_house}</td>
-                        <td className="py-2 pr-3 text-right tabular-nums">{p.currency_symbol}{inr(p.revenue_today)}</td>
-                        <td className="py-2 pr-3 text-right tabular-nums">{p.currency_symbol}{inr(p.collections_today)}</td>
-                        <td className="py-2 text-right tabular-nums">{p.currency_symbol}{inr(p.outstanding)}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{p.currency_symbol}{inr(p.revenue_today, p.locale)}</td>
+                        <td className="py-2 pr-3 text-right tabular-nums">{p.currency_symbol}{inr(p.collections_today, p.locale)}</td>
+                        <td className="py-2 text-right tabular-nums">{p.currency_symbol}{inr(p.outstanding, p.locale)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -313,7 +315,7 @@ interface Group {
   to_date: string
   ly_from_date: string
   ly_to_date: string
-  properties: (GroupRow & { property: string; property_name: string; currency_symbol: string })[]
+  properties: (GroupRow & { property: string; property_name: string; currency_symbol: string; locale?: string })[]
   total: GroupRow
 }
 
@@ -335,9 +337,9 @@ function GroupPerformance() {
   const cols: [GroupMetric, string][] = [
     ["occupancy_pct", t("Occupancy")], ["adr", t("ADR")], ["revpar", t("RevPAR")], ["room_revenue", t("Room revenue")],
   ]
-  const cell = (r: GroupRow, m: GroupMetric, sym: string) => {
+  const cell = (r: GroupRow, m: GroupMetric, sym: string, locale?: string) => {
     const show = (v: number | null) =>
-      v == null ? t("Mixed currencies") : m === "occupancy_pct" ? `${v}%` : `${sym}${inr(v)}`
+      v == null ? t("Mixed currencies") : m === "occupancy_pct" ? `${v}%` : `${sym}${inr(v, locale)}`
     const ch = r.change_pct[m]
     return (
       <td key={m} className="py-2 pe-3 text-end tabular-nums">
@@ -379,12 +381,12 @@ function GroupPerformance() {
                 {data.properties.map((p) => (
                   <tr key={p.property}>
                     <td className="py-2 pe-3 font-medium">{p.property_name}</td>
-                    {cols.map(([m]) => cell(p, m, p.currency_symbol))}
+                    {cols.map(([m]) => cell(p, m, p.currency_symbol, p.locale))}
                   </tr>
                 ))}
                 <tr className="border-t border-zinc-200 bg-zinc-50 font-semibold">
                   <td className="py-2 pe-3">{t("Total")}</td>
-                  {cols.map(([m]) => cell(data.total, m, data.properties[0]?.currency_symbol ?? cur()))}
+                  {cols.map(([m]) => cell(data.total, m, data.properties[0]?.currency_symbol ?? cur(), data.properties[0]?.locale))}
                 </tr>
               </tbody>
             </table>

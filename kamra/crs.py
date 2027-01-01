@@ -188,7 +188,8 @@ def _locale(property: str) -> dict:
 	from kamra.localization import pack_for
 	loc = pack_for(property).locale(frappe.get_cached_doc("Property", property))
 	return {"currency": loc.get("currency"),
-	        "currency_symbol": loc.get("currency_symbol") or ""}
+	        "currency_symbol": loc.get("currency_symbol") or "",
+	        "locale": loc.get("locale")}
 
 
 def _printed(row: dict, key: str) -> float:

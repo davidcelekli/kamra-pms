@@ -8588,6 +8588,8 @@ def t_portfolio_mixed_currencies():
 	assert [r["property"] for r in rupees["properties"]][:2] == [P, annex], rupees["properties"]
 	symbols = {r["property"]: r["currency_symbol"] for r in mixed["properties"]}
 	assert symbols[annex] == "$" and symbols[P] == "₹", symbols
+	grouping = {r["property"]: r["locale"] for r in mixed["properties"]}
+	assert grouping[annex] == "en-US" and grouping[P] == "en-IN", grouping
 	for key in ("revenue_today", "collections_today", "outstanding"):
 		assert mixed["totals"][key] is None, mixed["totals"]
 	assert mixed["totals"]["properties"] == len(rupees["properties"])
