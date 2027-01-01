@@ -1,0 +1,69 @@
+name: t
+'on': push
+permissions:
+  contents: read
+jobs:
+  evals:
+    name: Backend eval harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+        - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=10
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        path: apps/kamra
+        fetch-depth: 3
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.14'
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    - name: Install system deps
+      run: 'sudo apt-get update -qq
+
+        sudo apt-get install -qq -y redis-server mariadb-client
+
+        sudo service redis-server start
+
+        npm install -g yarn
+
+        '
+    - name: Configure MariaDB
+      run: "mysql -h 127.0.0.1 -uroot -proot -e \"\n  SET GLOBAL character_set_server = 'utf8mb4';\n  SET GLOBAL collation_server = 'utf8mb4_unicode_ci';\"\n"
+    - name: Init bench
+      run: "pip install frappe-bench\n# pinned to a stable release tag, not the version-16 branch tip;\n# v16.55.0 is Kamra's floor: the CVE-2026-137550 fix (16.50.0) and the\n# on_social_login hook single sign-on needs (#531)\nbench init --skip-redis-config-generation --skip-assets \\\n  --frappe-branch v16.55.0 frappe-bench\ncd frappe-bench\nbench set-config -g db_host 127.0.0.1\nbench set-config -g redis_cache redis://127.0.0.1:6379\nbench set-config -g redis_queue redis://127.0.0.1:6379\nbench set-config -g redis_socketio redis://127.0.0.1:6379\n"
+    - name: Install app & site
+      run: "cd frappe-bench\n# pinned: payments head can need a newer Frappe than the one above\nbench get-app payments --branch v16.0.2\nbench get-app kamra \"${GITHUB_WORKSPACE}/apps/kamra\"\nbench new-site test.localhost \\\n  --mariadb-user-host-login-scope='%' \\\n  --db-root-password root --admin-password admin\nbench --site test.localhost install-app kamra\nbench --site test.localhost set-config developer_mode 1\n"
+    - name: new check and faults
+      if: always()
+      run: python3 apps/kamra/ci_x/f.py "$PWD/frappe-bench" "$PWD/apps/kamra/ci_x/mini.py"
+    - name: old server code
+      if: always()
+      run: 'git -C apps/kamra show HEAD~2:kamra/crs.py > frappe-bench/apps/kamra/kamra/crs.py
+
+        cd frappe-bench; printf ''exec(open("%s").read())\nexit\n'' "$GITHUB_WORKSPACE/apps/kamra/ci_x/mini.py" | bench --site test.localhost console | grep MINI
+
+        git -C ../apps/kamra show HEAD:kamra/crs.py > apps/kamra/kamra/crs.py'
+    - name: Run eval harness
+      run: "cd frappe-bench\nprintf 'from kamra.scripts.eval_harness import execute\\nexecute()\\nexit\\n' \\\n  | bench --site test.localhost console | tee eval.out\nawk '/eval harness: [0-9]+\\/[0-9]+ passed/ { split($5, n, \"/\"); ok = (n[1] == n[2]) } END { exit !ok }' eval.out  # all green, however many checks\n"
+      if: always()
+    - name: portfolio tests
+      if: always()
+      run: cd frappe-bench; bench --site test.localhost set-config allow_tests true; for m in test_portfolio test_group_digits test_room_board_status; do bench --site test.localhost run-tests --module kamra.tests.$m 2>&1 | tail -4; done
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with: {node-version: 24}
+    - run: cd frontend && npm ci --no-audit --no-fund 2>&1 | tail -2 && npm run build 2>&1 | tail -6
+      shell: bash
